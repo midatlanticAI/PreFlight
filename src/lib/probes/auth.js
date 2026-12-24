@@ -1579,6 +1579,14 @@ export function probeAPIRouteAuth(files) {
       /(?:stripe\.webhooks\.constructEvent|x-hub-signature|x-slack-signature|x-twilio-signature|validateTwilioSignature|validateRequest\s*\(|wh\.verify|webhookCallback)/i.test(
         c
       ) ||
+      // The identity is loaded into a local and its absence is answered with
+      // 401 or 403: `if (!session) throw new HttpError(401, ...)`. A Worker
+      // that reads its own session cookie has no framework call to match;
+      // this refusal IS its auth check (field scan 2026-12-24: one gate in
+      // front of every route of a single-file router drew a high).
+      /\bif\s*\(\s*!\s*(?:session|user|currentUser|auth|principal|identity|viewer|claims)\b[^)\n]*\)\s*\{?\s*(?:return|throw)\b[^;\n]{0,200}?(?:\b40[13]\b|\bUnauthorized\b|\bForbidden\b)/.test(
+        c
+      ) ||
       // GraphQL: resolver context.user check
       /\bcontext(?:\.\w+)?\.(?:user|userId|currentUser|session)\b/.test(c) ||
       // The route is itself an OAuth callback or public auth endpoint

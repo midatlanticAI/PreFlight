@@ -16,6 +16,7 @@
 import { isTestFile, isScannerSelfSource } from '../file-filter.js';
 import { maskCommentsForPath } from './_internal/masking.js';
 import { lineIsProseString } from './_internal/prose.js';
+import { collectSqlConstants, everyHoleIsConstantSql } from './_internal/sql-const.js';
 
 // ---------- 1. SQL injection via template literals ----------
 //
@@ -187,7 +188,15 @@ export function probeSQLInjectionTemplateLiterals(files) {
     // the very shape a probe hunts for is documentation, not a defect;
     // rawLines keeps the original text for evidence.
     const rawLines = file.content.split('\n');
-    const lines = maskCommentsForPath(file.path, file.content).split('\n');
+    const masked = maskCommentsForPath(file.path, file.content);
+    const lines = masked.split('\n');
+    // A hole filled from a same-file constant (a guard clause kept in a
+    // `const`, a literal picked by a ternary, a page size plus one) is text
+    // the author wrote. Collected once per file, and only when a query with
+    // a hole is actually met.
+    let sqlConstants = null;
+    const authorWritten = (body) =>
+      everyHoleIsConstantSql(body, (sqlConstants ??= collectSqlConstants(masked)));
     lines.forEach((line, i) => {
       // First check: tagged template `sql\`...\`` with interpolation. We allow
       // these because the well-known SQL tag libraries handle parameterization.
@@ -219,7 +228,7 @@ export function probeSQLInjectionTemplateLiterals(files) {
       const riskArg = m1 || wrapped ? firstTemplateArgBody(lines, i, SQL_RISK_CALL_OPEN) : null;
       if (
         riskArg !== null
-          ? SQL_HAS_INTERPOLATION.test(riskArg)
+          ? SQL_HAS_INTERPOLATION.test(riskArg) && !authorWritten(riskArg)
           : m1 && SQL_HAS_INTERPOLATION.test(span)
       ) {
         findings.push({
@@ -246,7 +255,7 @@ export function probeSQLInjectionTemplateLiterals(files) {
       const bareArg = m2 || wrapped ? firstTemplateArgBody(lines, i, SQL_BARE_CALL_OPEN) : null;
       if (
         bareArg !== null
-          ? SQL_HAS_INTERPOLATION.test(bareArg)
+          ? SQL_HAS_INTERPOLATION.test(bareArg) && !authorWritten(bareArg)
           : m2 && SQL_HAS_INTERPOLATION.test(span)
       ) {
         const looksLikeSQL = /SELECT |INSERT INTO|UPDATE |DELETE FROM/i.test(span);
